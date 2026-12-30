@@ -1,7 +1,7 @@
 # Zwei wie Pech & Schwafel
 
-An unofficial, searchable archive of automatic German transcripts for 291 episodes through December 24, 2026. The [publisher feed](https://feeds.megaphone.fm/zweiwiepechundschwafel) omitted episode 192 at the time of indexing. Podcast © Robert Hofmann and David Hain.
+Alle Zwei wie Pech & Schwafel Episoden transkribiert und online durchsuchbar.
 
-Search runs in the browser. The compressed archive contains text and section timestamps. Playback requests the original episode directly from the podcast host, which may insert different ads and shift the timestamps. No audio is stored here. Transcripts may contain recognition errors.
+https://flurinbruehwiler.github.io/pech-und-schwafel-search/
 
-To preview locally, run `python -m http.server 8000` in this directory and open http://localhost:8000/.
+<img width="776" height="707" alt="image" src="https://github.com/user-attachments/assets/8337e144-4e0a-4747-8d9a-f4e7f996e0c9" />
