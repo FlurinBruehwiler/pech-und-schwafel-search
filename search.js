@@ -125,6 +125,7 @@ function search({q,fuzzy,year,sort}){
  }
  last.sort((a,b)=>(sort==='best'&&a[3]-b[3])||(sort==='old'?a[0]-b[0]:b[0]-a[0])||a[1]-b[1])
 }
+let cacheKey,chart
 onmessage=async({data:d})=>{
  if(d.data){try{await init(d.data)}catch(e){postMessage({error:String(e)})}return}
  if(d.context!==undefined){
@@ -136,11 +137,18 @@ onmessage=async({data:d})=>{
   postMessage({sections,len:cues.length,ticket:d.ticket})
   return
  }
- if(!d.page)search(d)
- let hits=last.slice(d.page,d.page+24).map(([e,p,h,score,ranges])=>{
+ const key=JSON.stringify([d.q,d.fuzzy,d.year,d.sort])
+ if(key!==cacheKey){
+  search(d)
+  chart=db.map((o,e)=>({e,date:o.key.slice(0,10),title:o.title,number:e+1+(e>=191?1:0),n:0}))
+  for(const [e,,,,ranges] of last)chart[e].n+=ranges.length
+  cacheKey=key
+ }
+ const filtered=d.chosen==null?last:last.filter(g=>g[0]===d.chosen)
+ let hits=filtered.slice(d.page,d.page+24).map(([e,p,h,score,ranges])=>{
   let {key,title,cues,offset,end,cue,text}=db[e],c=cue[p],z=cue[h]
   return {key,title,score,e,c,z,ranges,base:cues[c][2],text:text.slice(cues[c][2],cues[z+1]?.[2]),start:cues[c][0],stop:cues[z][1]}
  })
- postMessage({hits,count,total:last.length,episodes:new Set(last.map(x=>x[0])).size,page:d.page,seq:d.seq})
+ postMessage({hits,count:d.chosen==null?count:chart[d.chosen].n,total:filtered.length,episodes:d.chosen==null?chart.filter(x=>x.n).length:1,chart:d.page||d.keep?null:chart.filter(x=>x.date.startsWith(d.year)),page:d.page,seq:d.seq})
 }
 
