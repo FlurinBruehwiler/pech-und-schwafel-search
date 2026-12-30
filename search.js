@@ -2,7 +2,7 @@ let db,count=0,word=new Map(),post=[],terms=[],last=[],n=0
 const norm=s=>s.toLowerCase().replaceAll('ß','ss').normalize('NFD').replace(/\p{M}/gu,'')
 const words=/[\p{L}\p{N}]+/gu
 async function init(data){
- const r=await fetch(data); if(!r.ok)throw Error('Transcript download failed. Reload to retry.')
+ const r=await fetch(data); if(!r.ok)throw Error('Die Transkripte konnten nicht geladen werden. Lade die Seite neu.')
  db=JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text())
  for(let e=0;e<db.length;e++){
   let [key,title,cues]=db[e],id=[],offset=[],end=[],cue=[],text='',cache=new Map()
@@ -127,7 +127,7 @@ function search({q,fuzzy,year,sort}){
 }
 let cacheKey,chart
 onmessage=async({data:d})=>{
- if(d.data){try{await init(d.data)}catch(e){postMessage({error:String(e)})}return}
+ if(d.data){try{await init(d.data)}catch(e){postMessage({error:'Die Transkripte konnten nicht geladen werden. Lade die Seite neu.'})}return}
  if(d.context!==undefined){
   let {cues,text}=db[d.context],sections=[]
   for(let i=Math.max(0,d.lo);i<=Math.min(cues.length-1,d.hi);i++){
