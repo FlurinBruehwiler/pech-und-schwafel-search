@@ -1,30 +1,73 @@
 let db,count=0,word=new Map(),post=[],terms=[],last=[],n=0
 const norm=s=>s.toLowerCase().replaceAll('ß','ss').normalize('NFD').replace(/\p{M}/gu,'')
 const words=/[\p{L}\p{N}]+/gu
-async function init(data){
- const r=await fetch(data); if(!r.ok)throw Error('Die Transkripte konnten nicht geladen werden. Lade die Seite neu.')
- db=JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text())
- for(let e=0;e<db.length;e++){
-  let [key,title,cues]=db[e],id=[],offset=[],end=[],cue=[],text='',cache=new Map()
-  for(let c=0;c<cues.length;c++){
-   const x=cues[c][2],base=text.length
-   cues[c][2]=base
+async function unpack(url){
+ const r=await fetch(url)
+ if(!r.ok)throw Error('Datei nicht verfügbar')
+ return new Response(r.body.pipeThrough(new DecompressionStream('gzip')))
+}
+async function init(url){
+ const raw=new Uint8Array(await (await unpack(url)).arrayBuffer())
+ const length=new DataView(raw.buffer).getUint32(0,true)
+ let meta
+ ;[meta,terms,n]=JSON.parse(new TextDecoder().decode(raw.subarray(4,4+length)))
+ let at=4+length
+ const gaps=raw.subarray(at,at+Math.ceil(n/8))
+ at+=gaps.length
+ const owner=new Uint16Array(n)
+ let base=0
+ db=meta.map(([key,title,sizes],e)=>{
+  const len=sizes.reduce((a,b)=>a+b,0),cue=new Uint16Array(len)
+  let j=0
+  sizes.forEach((size,i)=>{cue.fill(i,j,j+size);j+=size})
+  owner.fill(e,base,base+len)
+  const item={key,title,base,cue,id:new Uint32Array(len),gaps}
+  base+=len
+  return item
+ })
+ const postings=new Uint32Array(n)
+ let cursor=0
+ function read(){
+  let v=0,shift=0,b
+  do{b=raw[at++];v|=(b&127)<<shift;shift+=7}while(b&128)
+  return v
+ }
+ for(let w=0;w<terms.length;w++){
+  word.set(terms[w],w)
+  const size=read(),stop=cursor+size
+  post.push(postings.subarray(cursor,stop))
+  let pos=-1
+  while(cursor<stop){
+   pos+=read()+1
+   const e=owner[pos],o=db[e],local=pos-o.base
+   o.id[local]=w
+   postings[cursor++]=e*1048576+local
+  }
+ }
+ if(cursor!==n||base!==n||at!==raw.length)throw Error('Unvollständiger Suchindex')
+ postMessage({ready:n})
+}
+async function loadEpisode(e){
+ const obj=db[e]
+ if(obj.text)return
+ if(obj.loading)return obj.loading
+ obj.loading=(async()=>{
+  const cues=await (await unpack('sections/'+obj.key+'.bin')).json()
+  const offset=new Uint32Array(obj.id.length),end=new Uint32Array(obj.id.length)
+  let text='',pos=0
+  for(const cue of cues){
+   const x=cue[2]
+   cue[2]=text.length
    for(const m of x.matchAll(words)){
-    let w=cache.get(m[0])
-    if(w===undefined){
-     const s=norm(m[0])
-     if(!word.has(s)){word.set(s,terms.length);terms.push(s);post.push([])}
-     w=word.get(s);cache.set(m[0],w)
-    }
-    post[w].push(e*1048576+id.length)
-    id.push(w);offset.push(base+m.index);end.push(base+m.index+m[0].length);cue.push(c)
+    offset[pos]=text.length+m.index
+    end[pos++]=text.length+m.index+m[0].length
    }
    text+=x+' '
   }
-  n+=id.length
-  db[e]={key,title,cues,text,id:Uint32Array.from(id),offset:Uint32Array.from(offset),end:Uint32Array.from(end),cue:Uint16Array.from(cue)}
- }
- postMessage({ready:n})
+  if(pos!==obj.id.length)throw Error('Ungültige Abschnittsdaten')
+  Object.assign(obj,{text,cues,offset,end})
+ })()
+ try{await obj.loading}finally{obj.loading=null}
 }
 const rows=[new Uint16Array(256),new Uint16Array(256),new Uint16Array(256)]
 function dist(a,b,k){
@@ -65,7 +108,7 @@ function search({q,fuzzy,year,sort}){
   const obj=db[e],key=e*1048576+obj.cue[p]
   let g=groups.get(key)
   if(!g){g=[e,p,h,score,[]];groups.set(key,g);last.push(g)}
-  const start=obj.offset[p],stop=obj.end[h]
+  const start=p,stop=h
   if(g[4].some(r=>r[0]===start&&r[1]===stop))return
   count++
   g[2]=Math.max(g[2],h);g[3]=Math.min(g[3],score);g[4].push([start,stop])
@@ -103,7 +146,7 @@ function search({q,fuzzy,year,sort}){
       for(let width=2;width<=2&&i+width<=obj.id.length;width++){
        const t=i+width-1,word2=terms[obj.id[t]]
        if(word2.length<3||joined.length+word2.length>a.length+2)break
-       if(!/^[\s‐‑–—-]+$/.test(obj.text.slice(obj.end[t-1],obj.offset[t])))break
+       if(obj.gaps[(obj.base+t)>>>3]&(1<<((obj.base+t)&7)))break
        joined+=word2
        if(joined.length<a.length-2)continue
        const d=dist(a,joined,2)
@@ -125,9 +168,9 @@ function search({q,fuzzy,year,sort}){
  }
  last.sort((a,b)=>(sort==='best'&&a[3]-b[3])||(sort==='old'?a[0]-b[0]:b[0]-a[0])||a[1]-b[1])
 }
-let cacheKey,chart
+let cacheKey,chart,latest=0
 onmessage=async({data:d})=>{
- if(d.data){try{await init(d.data)}catch(e){postMessage({error:'Die Transkripte konnten nicht geladen werden. Lade die Seite neu.'})}return}
+ if(d.data){try{await init('index-v1.bin')}catch(e){postMessage({error:'Der Suchindex konnte nicht geladen werden. Lade die Seite neu.'})}return}
  if(d.context!==undefined){
   let {cues,text}=db[d.context],sections=[]
   for(let i=Math.max(0,d.lo);i<=Math.min(cues.length-1,d.hi);i++){
@@ -145,10 +188,24 @@ onmessage=async({data:d})=>{
   cacheKey=key
  }
  const filtered=d.chosen==null?last:last.filter(g=>g[0]===d.chosen)
- let hits=filtered.slice(d.page,d.page+24).map(([e,p,h,score,ranges])=>{
-  let {key,title,cues,offset,end,cue,text}=db[e],c=cue[p],z=cue[h]
+ const page=filtered.slice(d.page,d.page+24)
+ const summary={count:d.chosen==null?count:chart[d.chosen].n,total:filtered.length,episodes:d.chosen==null?chart.filter(x=>x.n).length:1,chart:d.page||d.keep?null:chart.filter(x=>x.date.startsWith(d.year)),page:d.page,seq:d.seq}
+ latest=d.seq
+ postMessage({...summary,summary:true})
+ const pending=[...new Set(page.map(g=>g[0]))]
+ try{
+  await Promise.all(Array.from({length:Math.min(6,pending.length)},async()=>{
+   while(pending.length&&latest===d.seq)await loadEpisode(pending.shift())
+  }))
+ }catch{
+  if(latest===d.seq)postMessage({seq:d.seq,error:'Die Abschnitte konnten nicht geladen werden. Bitte versuche es erneut.',retry:d.page})
+  return
+ }
+ if(latest!==d.seq)return
+ const hits=page.map(([e,p,h,score,positions])=>{
+  const {key,title,cues,offset,end,cue,text}=db[e],c=cue[p],z=cue[h]
+  const ranges=positions.map(([a,b])=>[offset[a],end[b]])
   return {key,title,score,e,c,z,ranges,base:cues[c][2],text:text.slice(cues[c][2],cues[z+1]?.[2]),start:cues[c][0],stop:cues[z][1]}
  })
- postMessage({hits,count:d.chosen==null?count:chart[d.chosen].n,total:filtered.length,episodes:d.chosen==null?chart.filter(x=>x.n).length:1,chart:d.page||d.keep?null:chart.filter(x=>x.date.startsWith(d.year)),page:d.page,seq:d.seq})
+ postMessage({hits,total:summary.total,seq:d.seq})
 }
-
