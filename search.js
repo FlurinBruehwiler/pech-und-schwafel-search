@@ -170,7 +170,7 @@ function search({q,fuzzy,year,sort}){
 }
 let cacheKey,chart,latest=0
 onmessage=async({data:d})=>{
- if(d.data){try{await init('index-v1.bin')}catch(e){postMessage({error:'Der Suchindex konnte nicht geladen werden. Lade die Seite neu.'})}return}
+ if(d.data){try{await init(d.data)}catch(e){postMessage({error:'Der Suchindex konnte nicht geladen werden. Lade die Seite neu.'})}return}
  if(d.context!==undefined){
   let {cues,text}=db[d.context],sections=[]
   for(let i=Math.max(0,d.lo);i<=Math.min(cues.length-1,d.hi);i++){
