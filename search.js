@@ -52,7 +52,7 @@ async function loadEpisode(e){
  if(obj.text)return
  if(obj.loading)return obj.loading
  obj.loading=(async()=>{
-  const cues=await (await unpack('sections/'+obj.key+'.bin')).json()
+  const cues=await (await unpack('sections/'+obj.key+'.bin?v=294')).json()
   const offset=new Uint32Array(obj.id.length),end=new Uint32Array(obj.id.length)
   let text='',pos=0
   for(const cue of cues){
